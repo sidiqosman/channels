@@ -536,3 +536,70 @@ async def test_websocket_receive_with_none_text():
     assert response["text"] == "Received text: Hello, world!"
 
     await communicator.disconnect()
+
+
+@pytest.mark.parametrize("async_consumer", [False, True])
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_json_websocket_consumer_invalid_json(async_consumer):
+    """
+    Malformed JSON closes the connection with 1007 instead of raising
+    an unhandled JSONDecodeError.
+    """
+    results = {}
+
+    class TestConsumer(JsonWebsocketConsumer):
+        def receive_json(self, data=None):
+            results["received"] = data
+
+    class AsyncTestConsumer(AsyncJsonWebsocketConsumer):
+        async def receive_json(self, data=None):
+            results["received"] = data
+
+    app = AsyncTestConsumer() if async_consumer else TestConsumer()
+    communicator = WebsocketCommunicator(app, "/testws/")
+    connected, _ = await communicator.connect()
+    assert connected
+
+    await communicator.send_to(text_data="this is not json")
+    message = await communicator.receive_output()
+    assert message["type"] == "websocket.close"
+    assert message["code"] == 1007
+    assert "received" not in results
+
+
+@pytest.mark.parametrize("async_consumer", [False, True])
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+async def test_json_websocket_consumer_invalid_json_hook(async_consumer):
+    """
+    handle_invalid_json can be overridden to send an error response
+    instead of closing the connection.
+    """
+
+    class TestConsumer(JsonWebsocketConsumer):
+        def handle_invalid_json(self, exception):
+            self.send_json({"error": "invalid json"})
+
+        def receive_json(self, data=None):
+            self.send_json(data)
+
+    class AsyncTestConsumer(AsyncJsonWebsocketConsumer):
+        async def handle_invalid_json(self, exception):
+            await self.send_json({"error": "invalid json"})
+
+        async def receive_json(self, data=None):
+            await self.send_json(data)
+
+    app = AsyncTestConsumer() if async_consumer else TestConsumer()
+    communicator = WebsocketCommunicator(app, "/testws/")
+    connected, _ = await communicator.connect()
+    assert connected
+
+    await communicator.send_to(text_data="{invalid")
+    assert await communicator.receive_json_from() == {"error": "invalid json"}
+
+    # The connection is still usable afterwards.
+    await communicator.send_json_to({"hello": "world"})
+    assert await communicator.receive_json_from() == {"hello": "world"}
+    await communicator.disconnect()

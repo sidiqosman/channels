@@ -128,9 +128,22 @@ class JsonWebsocketConsumer(WebsocketConsumer):
 
     def receive(self, text_data=None, bytes_data=None, **kwargs):
         if text_data:
-            self.receive_json(self.decode_json(text_data), **kwargs)
+            try:
+                content = self.decode_json(text_data)
+            except json.JSONDecodeError as exception:
+                self.handle_invalid_json(exception)
+            else:
+                self.receive_json(content, **kwargs)
         else:
             raise ValueError("No text section for incoming WebSocket frame!")
+
+    def handle_invalid_json(self, exception):
+        """
+        Called when an incoming frame is not valid JSON. By default the
+        connection is closed with code 1007 (invalid payload data);
+        override to send an error response instead.
+        """
+        self.close(code=1007)
 
     def receive_json(self, content, **kwargs):
         """
@@ -267,9 +280,22 @@ class AsyncJsonWebsocketConsumer(AsyncWebsocketConsumer):
 
     async def receive(self, text_data=None, bytes_data=None, **kwargs):
         if text_data:
-            await self.receive_json(await self.decode_json(text_data), **kwargs)
+            try:
+                content = await self.decode_json(text_data)
+            except json.JSONDecodeError as exception:
+                await self.handle_invalid_json(exception)
+            else:
+                await self.receive_json(content, **kwargs)
         else:
             raise ValueError("No text section for incoming WebSocket frame!")
+
+    async def handle_invalid_json(self, exception):
+        """
+        Called when an incoming frame is not valid JSON. By default the
+        connection is closed with code 1007 (invalid payload data);
+        override to send an error response instead.
+        """
+        await self.close(code=1007)
 
     async def receive_json(self, content, **kwargs):
         """

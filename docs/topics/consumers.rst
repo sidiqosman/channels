@@ -317,6 +317,12 @@ The only API differences are:
 If you want to customise the JSON encoding and decoding, you can override
 the ``encode_json`` and ``decode_json`` classmethods.
 
+If an incoming frame is not valid JSON, the connection is closed with
+code ``1007`` (invalid payload data) rather than raising an unhandled
+``json.JSONDecodeError``. Override ``handle_invalid_json(exception)`` to
+customise this, for example to send an error response and keep the
+connection open.
+
 
 AsyncJsonWebsocketConsumer
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
